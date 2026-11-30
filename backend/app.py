@@ -658,7 +658,17 @@ def search_jobs():
         finally:
             garbage_collector.collect()
 
-    job_types = data.get("job_types", [])
+    raw_job_types = data.get("job_types", [])
+    if isinstance(raw_job_types, str):
+        raw_job_types = [raw_job_types]
+    elif not isinstance(raw_job_types, list):
+        raw_job_types = []
+    job_types = []
+    for jt in raw_job_types:
+        for part in str(jt).split(","):
+            cleaned = part.strip()
+            if cleaned:
+                job_types.append(cleaned)
     special_considerations = data.get("special_considerations", [])
     if isinstance(special_considerations, str):
         special_considerations = [s.strip() for s in special_considerations.split(",") if s.strip()]

@@ -43,7 +43,11 @@ function HotJobSearch({ user }) {
       const jobTypes = formData.getAll('job_type');
       const otherJobType = formData.get('other_job_type');
       if (otherJobType && otherJobType.trim() !== '') {
-        jobTypes.push(otherJobType.trim());
+        const extraTypes = otherJobType
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean);
+        jobTypes.push(...extraTypes);
       }
       if (locationMode === 'zipcode') {
         const targetZip = zipcode.trim();
