@@ -1006,6 +1006,8 @@ def hot_jobs_review():
     category = request.args.get("category")
     job_type = request.args.get("type", "").lower()
     zipcode_param = request.args.get("zipcode", "").strip()
+    special_considerations_param = request.args.get("special_considerations", "").strip()
+    special_considerations = [s.strip() for s in special_considerations_param.split(",") if s.strip()]
 
     try:
         now = datetime.datetime.now()
@@ -1322,6 +1324,25 @@ def hot_jobs_review():
                 if job_types_list:
                     row_type = str(get_row_field(row, "available_jobs")).lower()
                     if not any(t in row_type for t in job_types_list):
+                        continue
+                if special_considerations:
+                    row_sc = str(get_row_field(row, "special_considerations") or "").strip().lower()
+                    sc_match = False
+                    for sc in special_considerations:
+                        sc_lower = sc.lower()
+                        if "entry level" in sc_lower and "entry level" in row_sc:
+                            sc_match = True
+                            break
+                        elif "background" in sc_lower and "background" in row_sc:
+                            sc_match = True
+                            break
+                        elif "limited english" in sc_lower and "limited english" in row_sc:
+                            sc_match = True
+                            break
+                        elif sc_lower in row_sc:
+                            sc_match = True
+                            break
+                    if not sc_match:
                         continue
             elif category == "company":
                 import difflib

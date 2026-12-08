@@ -16,6 +16,7 @@ function HotJobsReview({ user }) {
   const [jobTypeQuery, setJobTypeQuery] = useState('');
   const [zipcodeSearchQuery, setZipcodeSearchQuery] = useState('');
   const [zipcodeJobTypeQuery, setZipcodeJobTypeQuery] = useState('');
+  const [zipcodeSpecialConsiderations, setZipcodeSpecialConsiderations] = useState([]);
   const [companySearchQuery, setCompanySearchQuery] = useState('');
   const [reviewTitle, setReviewTitle] = useState('Hot Jobs Review');
   const [showSeekersModal, setShowSeekersModal] = useState(false);
@@ -502,7 +503,13 @@ function HotJobsReview({ user }) {
     speak(`Updated currently hiring status to: ${status}. You can say "save" to submit, or "update currently hiring status" to try again.`);
   };
 
-  const fetchJobs = (category, type = '', company = '', zipcode = '') => {
+  const handleZipcodeSpecialConsiderationChange = (val) => {
+    setZipcodeSpecialConsiderations(prev =>
+      prev.includes(val) ? prev.filter(item => item !== val) : [...prev, val]
+    );
+  };
+
+  const fetchJobs = (category, type = '', company = '', zipcode = '', specialConsiderations = []) => {
     setLoading(true);
     setCategorySelected(true);
     setCurrentIndex(0);
@@ -512,13 +519,17 @@ function HotJobsReview({ user }) {
     if (category === 'jobseekers' || category === '5days' || category === 'unverified_jobseekers') setReviewTitle('Verify jobs  for JobSeekers');
     else if (category === 'my_assigned_seekers') setReviewTitle('Verify Jobs for My Assigned Job Seekers');
     else if (category === 'type') setReviewTitle(`Review Jobs by Type: ${type}`);
-    else if (category === 'zipcode') setReviewTitle(type ? `Review Jobs in Zipcode ${zipcode} (${type})` : `Review Jobs in Zipcode: ${zipcode}`);
+    else if (category === 'zipcode') {
+      const filters = [type, ...(Array.isArray(specialConsiderations) ? specialConsiderations : [])].filter(Boolean);
+      setReviewTitle(filters.length > 0 ? `Review Jobs in Zipcode ${zipcode} (${filters.join(', ')})` : `Review Jobs in Zipcode: ${zipcode}`);
+    }
     else if (category === 'unverified_no_career') setReviewTitle('Phone Verification Queue');
     else if (category === 'company') setReviewTitle(`Review Jobs by Company: ${company}`);
     else setReviewTitle('Hot Jobs Review');
 
     const coachParam = encodeURIComponent(user?.name || '');
-    fetch(`/api/hot-jobs-review?category=${category}&coach=${coachParam}&type=${encodeURIComponent(type)}&company=${encodeURIComponent(company)}&zipcode=${encodeURIComponent(zipcode)}`)
+    const scParam = Array.isArray(specialConsiderations) ? specialConsiderations.join(', ') : (specialConsiderations || '');
+    fetch(`/api/hot-jobs-review?category=${category}&coach=${coachParam}&type=${encodeURIComponent(type)}&company=${encodeURIComponent(company)}&zipcode=${encodeURIComponent(zipcode)}&special_considerations=${encodeURIComponent(scParam)}`)
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -628,11 +639,13 @@ function HotJobsReview({ user }) {
       const type = params.get('type') || '';
       const company = params.get('company') || '';
       const zipcode = params.get('zipcode') || '';
+      const scParam = params.get('special_considerations') || '';
+      const scList = scParam ? scParam.split(',').map(s => s.trim()).filter(Boolean) : [];
       if (category) {
         if (category === '5days') {
           fetchJobs('jobseekers');
         } else {
-          fetchJobs(category, type, company, zipcode);
+          fetchJobs(category, type, company, zipcode, scList);
         }
       }
     }
@@ -1447,40 +1460,66 @@ function HotJobsReview({ user }) {
 
             <div className="input-group full-width mt-2" style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '1.5rem' }}>
               <label style={{ fontSize: '1.1rem', marginBottom: '0.5rem' }}>Or search by Zipcode</label>
-              <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  placeholder="Enter 5-digit zipcode (required, e.g. 34744)..."
-                  value={zipcodeSearchQuery}
-                  onChange={e => setZipcodeSearchQuery(e.target.value)}
-                  style={{ flex: '1 1 220px' }}
-                  required
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && zipcodeSearchQuery.trim()) {
-                      fetchJobs('zipcode', zipcodeJobTypeQuery.trim(), '', zipcodeSearchQuery.trim());
-                    }
-                  }}
-                />
-                <input
-                  type="text"
-                  placeholder="Optional: Job type(s), comma-separated (e.g. secretary, nurse)..."
-                  value={zipcodeJobTypeQuery}
-                  onChange={e => setZipcodeJobTypeQuery(e.target.value)}
-                  style={{ flex: '2 1 300px' }}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && zipcodeSearchQuery.trim()) {
-                      fetchJobs('zipcode', zipcodeJobTypeQuery.trim(), '', zipcodeSearchQuery.trim());
-                    }
-                  }}
-                />
-                <button
-                  className="btn secondary-btn"
-                  onClick={() => fetchJobs('zipcode', zipcodeJobTypeQuery.trim(), '', zipcodeSearchQuery.trim())}
-                  style={{ width: 'auto' }}
-                  disabled={!zipcodeSearchQuery.trim()}
-                >
-                  Search
-                </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    placeholder="Enter 5-digit zipcode (required, e.g. 34744)..."
+                    value={zipcodeSearchQuery}
+                    onChange={e => setZipcodeSearchQuery(e.target.value)}
+                    style={{ flex: '1 1 220px' }}
+                    required
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && zipcodeSearchQuery.trim()) {
+                        fetchJobs('zipcode', zipcodeJobTypeQuery.trim(), '', zipcodeSearchQuery.trim(), zipcodeSpecialConsiderations);
+                      }
+                    }}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Optional: Job type(s), comma-separated (e.g. secretary, nurse)..."
+                    value={zipcodeJobTypeQuery}
+                    onChange={e => setZipcodeJobTypeQuery(e.target.value)}
+                    style={{ flex: '2 1 300px' }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && zipcodeSearchQuery.trim()) {
+                        fetchJobs('zipcode', zipcodeJobTypeQuery.trim(), '', zipcodeSearchQuery.trim(), zipcodeSpecialConsiderations);
+                      }
+                    }}
+                  />
+                  <button
+                    className="btn secondary-btn"
+                    onClick={() => fetchJobs('zipcode', zipcodeJobTypeQuery.trim(), '', zipcodeSearchQuery.trim(), zipcodeSpecialConsiderations)}
+                    style={{ width: 'auto' }}
+                    disabled={!zipcodeSearchQuery.trim()}
+                  >
+                    Search
+                  </button>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '0.95rem', marginBottom: '0.4rem', display: 'block' }}>Optional: Special Considerations</label>
+                  <div className="checkbox-options-grid">
+                    {['Entry Level Position', 'Background Challenges OK', 'Limited English OK'].map(opt => (
+                      <label
+                        key={opt}
+                        className="checkbox-card-label"
+                        style={{
+                          borderColor: zipcodeSpecialConsiderations.includes(opt) ? 'var(--primary-color)' : '#ced4da',
+                          background: zipcodeSpecialConsiderations.includes(opt) ? 'rgba(58, 123, 213, 0.08)' : 'rgba(255, 255, 255, 0.7)'
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          value={opt}
+                          checked={zipcodeSpecialConsiderations.includes(opt)}
+                          onChange={() => handleZipcodeSpecialConsiderationChange(opt)}
+                        />
+                        <span>{opt}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
 
