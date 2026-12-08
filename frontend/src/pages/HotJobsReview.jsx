@@ -2,21 +2,6 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { FaMicrophone, FaVolumeUp, FaPhone, FaArrowLeft, FaArrowRight, FaSave, FaExclamationTriangle, FaTrash } from 'react-icons/fa';
 
-const JOB_OPTIONS = [
-  "HVAC Repair", "Accountant", "Airport (Baggage/customer service/ground ops)",
-  "Auto Parts", "Car Wash Attendant", "Cashier", "Catering", "CDL Driver",
-  "Cement Mason/finisher", "Computer / IT", "Computer Programmer", "Construction",
-  "Corrections", "Custodian", "Customer service", "Data Entry", "Day Care / Preschool",
-  "Delivery Driver", "Drywaller", "Educator", "Electrician", "Engineering",
-  "Event Staff", "Fast food", "Gas Station Attendant", "Grocery Store",
-  "Healthcare", "Hotel/Hospitality", "Housekeeper", "Information Technology (IT)",
-  "Landscaping", "Manager (Department/Project)", "Manager (Store/Crew)", "Mechanic",
-  "Manufacturing", "Nursing", "Painter", "Pest Control", "Plumbing",
-  "Restaurant (Cook/Waiter/Host)", "Retail", "Sales", "Security", "Stocking",
-  "Telephone/Call Center/Scheduling", "Theme Park", "Trucking/Transportation",
-  "Warehousing/Logistics"
-];
-
 function HotJobsReview({ user }) {
   const [jobs, setJobs] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -29,7 +14,8 @@ function HotJobsReview({ user }) {
   const location = useLocation();
   const [categorySelected, setCategorySelected] = useState(false);
   const [jobTypeQuery, setJobTypeQuery] = useState('');
-  const [selectedJobTypes, setSelectedJobTypes] = useState([]);
+  const [zipcodeSearchQuery, setZipcodeSearchQuery] = useState('');
+  const [zipcodeJobTypeQuery, setZipcodeJobTypeQuery] = useState('');
   const [companySearchQuery, setCompanySearchQuery] = useState('');
   const [reviewTitle, setReviewTitle] = useState('Hot Jobs Review');
   const [showSeekersModal, setShowSeekersModal] = useState(false);
@@ -516,7 +502,7 @@ function HotJobsReview({ user }) {
     speak(`Updated currently hiring status to: ${status}. You can say "save" to submit, or "update currently hiring status" to try again.`);
   };
 
-  const fetchJobs = (category, type = '', company = '') => {
+  const fetchJobs = (category, type = '', company = '', zipcode = '') => {
     setLoading(true);
     setCategorySelected(true);
     setCurrentIndex(0);
@@ -526,12 +512,13 @@ function HotJobsReview({ user }) {
     if (category === 'jobseekers' || category === '5days' || category === 'unverified_jobseekers') setReviewTitle('Verify jobs  for JobSeekers');
     else if (category === 'my_assigned_seekers') setReviewTitle('Verify Jobs for My Assigned Job Seekers');
     else if (category === 'type') setReviewTitle(`Review Jobs by Type: ${type}`);
+    else if (category === 'zipcode') setReviewTitle(type ? `Review Jobs in Zipcode ${zipcode} (${type})` : `Review Jobs in Zipcode: ${zipcode}`);
     else if (category === 'unverified_no_career') setReviewTitle('Phone Verification Queue');
     else if (category === 'company') setReviewTitle(`Review Jobs by Company: ${company}`);
     else setReviewTitle('Hot Jobs Review');
 
     const coachParam = encodeURIComponent(user?.name || '');
-    fetch(`/api/hot-jobs-review?category=${category}&coach=${coachParam}&type=${encodeURIComponent(type)}&company=${encodeURIComponent(company)}`)
+    fetch(`/api/hot-jobs-review?category=${category}&coach=${coachParam}&type=${encodeURIComponent(type)}&company=${encodeURIComponent(company)}&zipcode=${encodeURIComponent(zipcode)}`)
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -640,11 +627,12 @@ function HotJobsReview({ user }) {
       const category = params.get('category');
       const type = params.get('type') || '';
       const company = params.get('company') || '';
+      const zipcode = params.get('zipcode') || '';
       if (category) {
         if (category === '5days') {
           fetchJobs('jobseekers');
         } else {
-          fetchJobs(category, type, company);
+          fetchJobs(category, type, company, zipcode);
         }
       }
     }
@@ -1432,41 +1420,67 @@ function HotJobsReview({ user }) {
             </button>
 
             <div className="input-group full-width mt-2" style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '1.5rem' }}>
-              <label style={{ fontSize: '1.1rem', marginBottom: '0.5rem' }}>Or search by specific Job Type (Hold Ctrl/Cmd to select multiple from list, and/or enter custom text)</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-                <select
-                  multiple
-                  size="5"
-                  value={selectedJobTypes}
-                  onChange={e => setSelectedJobTypes(Array.from(e.target.selectedOptions, option => option.value))}
-                  style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', color: 'var(--text-main)', border: '1px solid var(--glass-border)', borderRadius: '8px', padding: '0.5rem' }}
+              <label style={{ fontSize: '1.1rem', marginBottom: '0.5rem' }}>Or search by specific Job Type (separate multiple job types with a comma)</label>
+              <div style={{ display: 'flex', gap: '1rem' }}>
+                <input
+                  type="text"
+                  placeholder="Enter job type(s), comma-separated (e.g. secretary, nurse)..."
+                  value={jobTypeQuery}
+                  onChange={e => setJobTypeQuery(e.target.value)}
+                  style={{ flex: 1 }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && jobTypeQuery.trim()) {
+                      fetchJobs('type', jobTypeQuery.trim());
+                    }
+                  }}
+                />
+                <button
+                  className="btn secondary-btn"
+                  onClick={() => fetchJobs('type', jobTypeQuery.trim())}
+                  style={{ width: 'auto' }}
+                  disabled={!jobTypeQuery.trim()}
                 >
-                  {JOB_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
+                  Search
+                </button>
+              </div>
+            </div>
 
-                <div style={{ display: 'flex', gap: '1rem' }}>
-                  <input
-                    type="text"
-                    placeholder="Or enter custom job type(s) / free text..."
-                    value={jobTypeQuery}
-                    onChange={e => setJobTypeQuery(e.target.value)}
-                    style={{ flex: 1 }}
-                  />
-                  <button
-                    className="btn secondary-btn"
-                    onClick={() => {
-                      const combined = [...selectedJobTypes];
-                      if (jobTypeQuery.trim()) {
-                        combined.push(jobTypeQuery.trim());
-                      }
-                      fetchJobs('type', combined.join(', '));
-                    }}
-                    style={{ width: 'auto' }}
-                    disabled={selectedJobTypes.length === 0 && !jobTypeQuery.trim()}
-                  >
-                    Search
-                  </button>
-                </div>
+            <div className="input-group full-width mt-2" style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '1.5rem' }}>
+              <label style={{ fontSize: '1.1rem', marginBottom: '0.5rem' }}>Or search by Zipcode</label>
+              <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  placeholder="Enter 5-digit zipcode (required, e.g. 34744)..."
+                  value={zipcodeSearchQuery}
+                  onChange={e => setZipcodeSearchQuery(e.target.value)}
+                  style={{ flex: '1 1 220px' }}
+                  required
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && zipcodeSearchQuery.trim()) {
+                      fetchJobs('zipcode', zipcodeJobTypeQuery.trim(), '', zipcodeSearchQuery.trim());
+                    }
+                  }}
+                />
+                <input
+                  type="text"
+                  placeholder="Optional: Job type(s), comma-separated (e.g. secretary, nurse)..."
+                  value={zipcodeJobTypeQuery}
+                  onChange={e => setZipcodeJobTypeQuery(e.target.value)}
+                  style={{ flex: '2 1 300px' }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && zipcodeSearchQuery.trim()) {
+                      fetchJobs('zipcode', zipcodeJobTypeQuery.trim(), '', zipcodeSearchQuery.trim());
+                    }
+                  }}
+                />
+                <button
+                  className="btn secondary-btn"
+                  onClick={() => fetchJobs('zipcode', zipcodeJobTypeQuery.trim(), '', zipcodeSearchQuery.trim())}
+                  style={{ width: 'auto' }}
+                  disabled={!zipcodeSearchQuery.trim()}
+                >
+                  Search
+                </button>
               </div>
             </div>
 

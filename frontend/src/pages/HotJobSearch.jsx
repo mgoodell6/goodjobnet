@@ -102,45 +102,45 @@ function HotJobSearch({ user }) {
         <header>
           <h1>Job Search</h1>
           <p className="subtitle">
-            {searchMode === 'company' 
-              ? 'Find potential jobs by company name' 
+            {searchMode === 'company'
+              ? 'Find potential jobs by company name'
               : 'Find potential jobs based on location and job type'}
           </p>
         </header>
 
         <form onSubmit={handleSearch}>
           {/* Search Mode Toggles */}
-          <div style={{ 
-            display: 'flex', 
-            justifyContent: 'center', 
-            gap: '2rem', 
-            marginBottom: '2rem', 
-            paddingBottom: '1rem', 
-            borderBottom: '1px solid rgba(0,0,0,0.05)' 
+          <div style={{
+            display: 'flex',
+            justifyContent: 'center',
+            gap: '2rem',
+            marginBottom: '2rem',
+            paddingBottom: '1rem',
+            borderBottom: '1px solid rgba(0,0,0,0.05)'
           }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: '500', color: 'var(--text-dark)' }}>
-              <input 
-                type="radio" 
-                name="search_mode" 
-                value="type-location" 
-                checked={searchMode === 'type-location'} 
+              <input
+                type="radio"
+                name="search_mode"
+                value="type-location"
+                checked={searchMode === 'type-location'}
                 onChange={() => {
                   setSearchMode('type-location');
                   setResults(null);
-                }} 
+                }}
               />
               Search by Job Type & Location
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: '500', color: 'var(--text-dark)' }}>
-              <input 
-                type="radio" 
-                name="search_mode" 
-                value="company" 
-                checked={searchMode === 'company'} 
+              <input
+                type="radio"
+                name="search_mode"
+                value="company"
+                checked={searchMode === 'company'}
                 onChange={() => {
                   setSearchMode('company');
                   setResults(null);
-                }} 
+                }}
               />
               Search by Company Name
             </label>
@@ -150,11 +150,11 @@ function HotJobSearch({ user }) {
             <div className="form-grid">
               <div className="input-group full-width">
                 <label>Company Name</label>
-                <input 
-                  type="text" 
-                  name="company_name" 
-                  placeholder="Enter company name (e.g. Walmart, Disney)..." 
-                  required 
+                <input
+                  type="text"
+                  name="company_name"
+                  placeholder="Enter company name (e.g. Walmart, Disney)..."
+                  required
                 />
               </div>
             </div>
@@ -238,35 +238,35 @@ function HotJobSearch({ user }) {
                     }}>
                       <span style={{ fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-dark)' }}>Search Option:</span>
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '1rem', fontWeight: '500', color: 'var(--text-dark)', margin: 0 }}>
-                        <input 
-                          type="radio" 
-                          name="location_mode_radio" 
-                          value="distance" 
-                          checked={locationMode === 'distance'} 
-                          onChange={() => handleLocationModeChange('distance')} 
+                        <input
+                          type="radio"
+                          name="location_mode_radio"
+                          value="distance"
+                          checked={locationMode === 'distance'}
+                          onChange={() => handleLocationModeChange('distance')}
                         />
                         Distance (Radius)
                       </label>
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '1rem', fontWeight: '500', color: 'var(--text-dark)', margin: 0 }}>
-                        <input 
-                          type="radio" 
-                          name="location_mode_radio" 
-                          value="zipcode" 
-                          checked={locationMode === 'zipcode'} 
-                          onChange={() => handleLocationModeChange('zipcode')} 
+                        <input
+                          type="radio"
+                          name="location_mode_radio"
+                          value="zipcode"
+                          checked={locationMode === 'zipcode'}
+                          onChange={() => handleLocationModeChange('zipcode')}
                         />
                         Jobs within zipcode
                       </label>
                     </div>
 
                     <label>List jobs within radius of (miles)</label>
-                    <input 
+                    <input
                       key="input-radius"
-                      type="number" 
-                      name="radius" 
-                      value={radius} 
+                      type="number"
+                      name="radius"
+                      value={radius}
                       onChange={(e) => setRadius(e.target.value)}
-                      min="1" 
+                      min="1"
                     />
                   </div>
                 </>
@@ -288,36 +288,36 @@ function HotJobSearch({ user }) {
                     }}>
                       <span style={{ fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-dark)' }}>Search Option:</span>
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '1rem', fontWeight: '500', color: 'var(--text-dark)', margin: 0 }}>
-                        <input 
-                          type="radio" 
-                          name="location_mode_radio" 
-                          value="distance" 
-                          checked={locationMode === 'distance'} 
-                          onChange={() => handleLocationModeChange('distance')} 
+                        <input
+                          type="radio"
+                          name="location_mode_radio"
+                          value="distance"
+                          checked={locationMode === 'distance'}
+                          onChange={() => handleLocationModeChange('distance')}
                         />
                         Distance (Radius)
                       </label>
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '1rem', fontWeight: '500', color: 'var(--text-dark)', margin: 0 }}>
-                        <input 
-                          type="radio" 
-                          name="location_mode_radio" 
-                          value="zipcode" 
-                          checked={locationMode === 'zipcode'} 
-                          onChange={() => handleLocationModeChange('zipcode')} 
+                        <input
+                          type="radio"
+                          name="location_mode_radio"
+                          value="zipcode"
+                          checked={locationMode === 'zipcode'}
+                          onChange={() => handleLocationModeChange('zipcode')}
                         />
                         Jobs within zipcode
                       </label>
                     </div>
 
                     <label>Desired Zipcode <span className="required">*</span></label>
-                    <input 
+                    <input
                       key="input-zipcode"
-                      type="text" 
-                      name="target_zipcode" 
+                      type="text"
+                      name="target_zipcode"
                       value={zipcode}
                       onChange={(e) => setZipcode(e.target.value)}
-                      placeholder="Enter desired 5-digit zipcode (e.g. 34741)..." 
-                      required 
+                      placeholder="Enter desired 5-digit zipcode (e.g. 34741)..."
+                      required
                     />
                     <small style={{ color: 'var(--text-light)', marginTop: '0.3rem', display: 'block' }}>
                       Only job opportunities in this exact zipcode will be returned.
@@ -332,49 +332,49 @@ function HotJobSearch({ user }) {
             <div className="input-group full-width" style={{ marginTop: '1.5rem', marginBottom: '0.5rem' }}>
               <label>Special Considerations</label>
               <div className="checkbox-options-grid">
-                <label 
+                <label
                   className="checkbox-card-label"
                   style={{
                     borderColor: specialConsiderations.includes("Entry Level Position") ? 'var(--primary-color)' : '#ced4da',
                     background: specialConsiderations.includes("Entry Level Position") ? 'rgba(58, 123, 213, 0.08)' : 'rgba(255, 255, 255, 0.7)'
                   }}
                 >
-                  <input 
-                    type="checkbox" 
-                    name="special_considerations" 
-                    value="Entry Level Position" 
+                  <input
+                    type="checkbox"
+                    name="special_considerations"
+                    value="Entry Level Position"
                     checked={specialConsiderations.includes("Entry Level Position")}
                     onChange={() => handleSpecialConsiderationChange("Entry Level Position")}
                   />
                   <span>Entry Level Position</span>
                 </label>
-                <label 
+                <label
                   className="checkbox-card-label"
                   style={{
                     borderColor: specialConsiderations.includes("Background Challenges OK") ? 'var(--primary-color)' : '#ced4da',
                     background: specialConsiderations.includes("Background Challenges OK") ? 'rgba(58, 123, 213, 0.08)' : 'rgba(255, 255, 255, 0.7)'
                   }}
                 >
-                  <input 
-                    type="checkbox" 
-                    name="special_considerations" 
-                    value="Background Challenges OK" 
+                  <input
+                    type="checkbox"
+                    name="special_considerations"
+                    value="Background Challenges OK"
                     checked={specialConsiderations.includes("Background Challenges OK")}
                     onChange={() => handleSpecialConsiderationChange("Background Challenges OK")}
                   />
                   <span>Background Challenges OK</span>
                 </label>
-                <label 
+                <label
                   className="checkbox-card-label"
                   style={{
                     borderColor: specialConsiderations.includes("Limited English OK") ? 'var(--primary-color)' : '#ced4da',
                     background: specialConsiderations.includes("Limited English OK") ? 'rgba(58, 123, 213, 0.08)' : 'rgba(255, 255, 255, 0.7)'
                   }}
                 >
-                  <input 
-                    type="checkbox" 
-                    name="special_considerations" 
-                    value="Limited English OK" 
+                  <input
+                    type="checkbox"
+                    name="special_considerations"
+                    value="Limited English OK"
                     checked={specialConsiderations.includes("Limited English OK")}
                     onChange={() => handleSpecialConsiderationChange("Limited English OK")}
                   />
@@ -388,10 +388,10 @@ function HotJobSearch({ user }) {
             <button type="submit" className="btn primary-btn" style={{ maxWidth: '300px' }} disabled={loading}>
               {loading ? 'Searching...' : 'Search'}
             </button>
-            <button 
-              type="button" 
-              className="btn secondary-btn" 
-              style={{ maxWidth: '300px', marginLeft: '1rem' }} 
+            <button
+              type="button"
+              className="btn secondary-btn"
+              style={{ maxWidth: '300px', marginLeft: '1rem' }}
               onClick={() => {
                 if (location.state?.from === 'employment' && user?.role === 'admin') {
                   navigate('/employment-dashboard');

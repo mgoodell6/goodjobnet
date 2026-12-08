@@ -1005,6 +1005,7 @@ def dashboard_stats():
 def hot_jobs_review():
     category = request.args.get("category")
     job_type = request.args.get("type", "").lower()
+    zipcode_param = request.args.get("zipcode", "").strip()
 
     try:
         now = datetime.datetime.now()
@@ -1272,9 +1273,14 @@ def hot_jobs_review():
 
             return jsonify({"success": True, "jobs": jobs_to_review})
 
-        # All other categories (type, company) use Master JobBank
+        # All other categories (type, zipcode, company) use Master JobBank
         all_records = get_master_jobs_records()
         source = "jobbank"
+
+        target_zip_5 = ""
+        if category == "zipcode" and zipcode_param:
+            zip_match = re.search(r'\b\d{5}\b', zipcode_param)
+            target_zip_5 = zip_match.group(0) if zip_match else zipcode_param[:5]
 
         for idx, row in enumerate(all_records):
             company_name_val = str(get_row_field(row, "company_name")).strip()
@@ -1299,6 +1305,24 @@ def hot_jobs_review():
                 job_types_list = [t.strip().lower() for t in job_type.split(",") if t.strip()]
                 if not job_types_list or not any(t in row_type for t in job_types_list):
                     continue
+            elif category == "zipcode":
+                if not target_zip_5:
+                    continue
+                job_zip_val = str(get_row_field(row, "company_zip") or "").strip()
+                if job_zip_val.endswith('.0'):
+                    job_zip_val = job_zip_val[:-2]
+                job_zip_match = re.search(r'\b\d{5}\b', job_zip_val)
+                if not job_zip_match or job_zip_match.group(0) != target_zip_5:
+                    continue
+                if has_valid_date and 0 <= age_days <= 21:
+                    continue
+                if not has_valid_date:
+                    age_days = 9999
+                job_types_list = [t.strip().lower() for t in job_type.split(",") if t.strip()]
+                if job_types_list:
+                    row_type = str(get_row_field(row, "available_jobs")).lower()
+                    if not any(t in row_type for t in job_types_list):
+                        continue
             elif category == "company":
                 import difflib
                 company_query = request.args.get("company", "").strip().lower()
