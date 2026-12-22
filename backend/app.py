@@ -3981,23 +3981,22 @@ def parse_csv_complex_field(val):
 @app.route('/api/sync-jobseekers-csv-to-drive', methods=['POST'])
 def sync_jobseekers_csv_to_drive():
     try:
-        gc = get_gsheets_client()
-        drive_id = '15rGolLs1_3u8qEbtZyrGZGGrtzLWoV3I'
-        file_meta = gc.drive.service.files().get(fileId=drive_id, fields='id, name, mimeType').execute()
-        target_file_id = drive_id
-        if file_meta.get('mimeType') == 'application/vnd.google-apps.folder':
-            query = f"'{drive_id}' in parents and trashed = false"
-            res = gc.drive.service.files().list(q=query, fields='files(id, name, mimeType)').execute()
-            files = res.get('files', [])
-            csv_file = next((f for f in files if f.get('name') == 'JobSeekerList.csv'), None)
-            if not csv_file:
-                csv_file = next((f for f in files if f.get('name', '').endswith('.csv')), None)
-            if not csv_file:
-                return jsonify({"success": False, "error": f"No CSV file found in Google Drive folder {drive_id}."}), 400
-            target_file_id = csv_file['id']
-        content = gc.drive.service.files().get_media(fileId=target_file_id).execute()
-        csv_text = content.decode('utf-8-sig')
+        uploaded_file = request.files.get('file')
+        if not uploaded_file or not uploaded_file.filename:
+            return jsonify({"success": False, "error": "No CSV file uploaded. Please select a CSV file from your computer."}), 400
+
+        raw_bytes = uploaded_file.read()
+        if not raw_bytes:
+            return jsonify({"success": False, "error": "The selected CSV file is empty."}), 400
+
+        try:
+            csv_text = raw_bytes.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            csv_text = raw_bytes.decode('latin-1')
+
         reader = csv.DictReader(io.StringIO(csv_text))
+        if not reader.fieldnames:
+            return jsonify({"success": False, "error": "Could not read CSV headers from the selected file."}), 400
 
         headers = [
             'Full Name',
@@ -4038,12 +4037,13 @@ def sync_jobseekers_csv_to_drive():
 
         # Update Google Drive file with translated human-readable data
         wks.update_values(crange='A1', values=matrix)
+        invalidate_cache('seekers_records')
 
         sheet_url = f"https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID_JOBSEEKERS_CSV_EXPORT}/edit#gid=0"
 
         return jsonify({
             "success": True,
-            "message": f"Successfully translated data from JobSeekerList.csv and saved {len(matrix) - 1} records to Google Drive!",
+            "message": f"Successfully imported data from {uploaded_file.filename} and saved {len(matrix) - 1} records to Google Drive!",
             "count": len(matrix) - 1,
             "url": sheet_url
         })

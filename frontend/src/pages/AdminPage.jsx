@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { FaShieldAlt, FaUser, FaBriefcase, FaUserTie, FaSync, FaCloudDownloadAlt, FaExternalLinkAlt, FaMapMarkedAlt, FaClone, FaTimes } from 'react-icons/fa';
 
 const ADMIN_ACTION_SUMMARIES = {
@@ -58,12 +58,12 @@ const ADMIN_ACTION_SUMMARIES = {
     confirmLabel: 'Run Export',
   },
   syncJobSeekersCsv: {
-    title: 'Sync JobSeeker CSV to Google Drive',
-    summary: 'Downloads the raw JobSeeker CSV file from Google Drive, parses complex fields (Desired Job Types, Special Considerations, Engagement Level) into human-readable columns, clears the target spreadsheet, and writes the formatted records.',
+    title: 'Import JobSeeker CSV to Google Drive',
+    summary: 'Prompts you to select a local CSV file (e.g., JobSeekerList.csv or SharePoint export) from your computer, translates the job seeker records, and updates the GoodJobNet JobSeekers Export Google Sheet.',
     inputs: [
       {
-        name: 'JobSeekerList.csv (or first .csv in folder)',
-        location: 'Google Drive Folder ID: 15rGolLs1_3u8qEbtZyrGZGGrtzLWoV3I',
+        name: 'Local CSV File (selected from your computer)',
+        location: 'File picker prompt (.csv)',
       },
     ],
     outputs: [
@@ -72,7 +72,7 @@ const ADMIN_ACTION_SUMMARIES = {
         location: 'Google Sheet ID: 1khmTUewP3EJremrR388R4-rjLZ8ej0RcnGyCfLFYpuY',
       },
     ],
-    confirmLabel: 'Run Sync',
+    confirmLabel: 'Select File & Import',
   },
 };
 
@@ -95,6 +95,7 @@ function AdminPage({ user }) {
   const [detectingDups, setDetectingDups] = useState(false);
   const [dupStatus, setDupStatus] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
+  const csvFileInputRef = useRef(null);
 
   useEffect(() => {
     if (!pendingAction) return;
@@ -193,6 +194,16 @@ function AdminPage({ user }) {
   };
 
   const handleSyncJobSeekersCsv = () => {
+    if (csvFileInputRef.current) {
+      csvFileInputRef.current.value = '';
+      csvFileInputRef.current.click();
+    }
+  };
+
+  const handleCsvFileSelected = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
     setSyncingCsv(true);
     setSyncCsvStatus(null);
     setUpdateStatus(null);
@@ -200,11 +211,12 @@ function AdminPage({ user }) {
     setMapStatus(null);
     setDupStatus(null);
 
+    const formData = new FormData();
+    formData.append('file', file);
+
     fetch('/api/sync-jobseekers-csv-to-drive', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      }
+      body: formData
     })
       .then(res => res.json())
       .then(data => {
@@ -212,13 +224,16 @@ function AdminPage({ user }) {
         if (data.success) {
           setSyncCsvStatus({ success: true, message: data.message, url: data.url });
         } else {
-          setSyncCsvStatus({ success: false, message: data.error || 'Failed to sync JobSeeker CSV.' });
+          setSyncCsvStatus({
+            success: false,
+            message: (data.error || 'Failed to import JobSeeker CSV.') + (data.details ? ` (${data.details})` : '')
+          });
         }
       })
       .catch(err => {
         setSyncingCsv(false);
-        setSyncCsvStatus({ success: false, message: 'Network error occurred while syncing JobSeeker CSV.' });
-        console.error('Error syncing JobSeeker CSV:', err);
+        setSyncCsvStatus({ success: false, message: 'Network error occurred while importing JobSeeker CSV.' });
+        console.error('Error importing JobSeeker CSV:', err);
       });
   };
 
@@ -386,7 +401,14 @@ function AdminPage({ user }) {
             <h3>{exporting ? 'Exporting Jobs (JSearch & Companies)...' : 'Export Jobs (JSearch & Featured Companies)'}</h3>
           </button>
 
-          {/* Card 5: Sync JobSeeker CSV to Google Drive */}
+          {/* Card 5: Import JobSeeker CSV from Computer */}
+          <input
+            ref={csvFileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            style={{ display: 'none' }}
+            onChange={handleCsvFileSelected}
+          />
           <button
             type="button"
             onClick={() => setPendingAction('syncJobSeekersCsv')}
@@ -395,7 +417,7 @@ function AdminPage({ user }) {
             style={{ opacity: syncingCsv ? 0.7 : 1 }}
           >
             <FaSync className={syncingCsv ? 'spin' : ''} />
-            <h3>{syncingCsv ? 'Syncing JobSeeker CSV to Drive...' : 'Sync JobSeeker CSV to Google Drive'}</h3>
+            <h3>{syncingCsv ? 'Importing JobSeeker CSV...' : 'Import JobSeeker CSV to Google Drive'}</h3>
           </button>
 
           {/* Card 6: Update HotJobsMapFile */}
