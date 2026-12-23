@@ -41,6 +41,10 @@ SPREADSHEET_ID_JOBSEEKERS_CSV_EXPORT = '1khmTUewP3EJremrR388R4-rjLZ8ej0RcnGyCfLF
 SPREADSHEET_ID_PHONE_VERIFICATION = '1aUTms82Rgci168ATaD7XcyU1SFUjjnq4HxamxRJtFQw'
 SPREADSHEET_ID_HOT_JOBS_MAP = '1IlSEHWOyN7fr0osR4IMEyhc-UvxGCI7bUtbTbCRUBlY'
 SPREADSHEET_ID_USAGE_TRACKING = '1tGEEXUo5AIV1H0vMsiDGS9ImzbJ5sRfDaphOAVXvGvY'  # GoodJobNet_Usage
+DRIVE_DOC_ID_COMBINED_EMAILS = '1Hc-dRoQtzFILVlT0P9FdjYy8-M2pT-Ou'
+SPREADSHEET_ID_EMAIL_JOB_EXTRACTION = '13TwWdn8CiQraujoVddsalVC5uTuP84xAe-jixsj0KVo'
+DEEPINFRA_API_KEY = os.environ.get('DEEPINFRA_API_KEY', '')
+DEEPINFRA_MODEL = os.environ.get('DEEPINFRA_MODEL', 'Qwen/Qwen2.5-72B-Instruct')
 WORKSHEET_NAME_JOBSEEKER_USAGE = 'JobSeekerUsage'
 WORKSHEET_NAME_EMPLOYMENT_CENTER_USAGE = 'EmploymentCenterUsage'
 
@@ -180,7 +184,13 @@ FL_CITY_ZIPS = {
     "eustis": "32726",
     "casselberry": "32707",
     "maitland": "32751",
-    "lake mary": "32746"
+    "lake mary": "32746",
+    "the villages": "32159",
+    "lady lake": "32159",
+    "ocala": "34470",
+    "wildwood": "34785",
+    "howey-in-the-hills": "34737",
+    "fruitland park": "34731"
 }
 
 def resolve_zip(zip_val, city_val=""):
@@ -4607,6 +4617,420 @@ def usage_stats():
         return jsonify({"success": False, "error": "Error loading usage stats", "details": str(e)}), 500
     finally:
         garbage_collector.collect()
+
+
+# ---------------------------------------------------------------------------
+# Coach Email Job Extraction -> email_job_extraction (staging spreadsheet)
+# ---------------------------------------------------------------------------
+def _extract_docx_text_preserve_breaks(docx_bytes):
+    """Extract text from a .docx file, preserving paragraph and soft line breaks."""
+    import zipfile
+    import xml.etree.ElementTree as ET
+    w_ns = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+    with zipfile.ZipFile(io.BytesIO(docx_bytes)) as zf:
+        xml_bytes = zf.read('word/document.xml')
+    root = ET.fromstring(xml_bytes)
+    lines = []
+    for p in root.iter(w_ns + 'p'):
+        parts = []
+        for elem in p.iter():
+            if elem.tag == w_ns + 't' and elem.text:
+                parts.append(elem.text)
+            elif elem.tag == w_ns + 'br':
+                parts.append('\n')
+            elif elem.tag == w_ns + 'tab':
+                parts.append(' ')
+        para_text = ''.join(parts)
+        for sub in para_text.splitlines():
+            cleaned = sub.strip()
+            if cleaned:
+                lines.append(cleaned)
+    return '\n'.join(lines)
+
+
+def _chunk_email_text(full_text, max_chars=7500):
+    """Split concatenated coach emails into chunks at greeting/line boundaries."""
+    lines = full_text.splitlines()
+    chunks = []
+    current = []
+    current_len = 0
+    greeting_re = re.compile(r'^(hi\b|hello\b|dear\b)', re.IGNORECASE)
+
+    for line in lines:
+        if current and current_len + len(line) + 1 > max_chars:
+            chunks.append('\n'.join(current))
+            current = []
+            current_len = 0
+        elif current and current_len > max_chars * 0.65 and greeting_re.match(line):
+            chunks.append('\n'.join(current))
+            current = []
+            current_len = 0
+        current.append(line)
+        current_len += len(line) + 1
+
+    if current:
+        chunks.append('\n'.join(current))
+    return chunks
+
+
+def _call_deepinfra_extract_jobs(text_chunk):
+    """Use DeepInfra OpenAI-compatible chat completions to extract structured job postings."""
+    if not DEEPINFRA_API_KEY:
+        raise RuntimeError("DEEPINFRA_API_KEY environment variable is not set.")
+    system_prompt = (
+        "You extract job postings from employment coach emails into strict JSON. "
+        "Return ONLY a JSON object with a single key \"jobs\" whose value is an array of objects. "
+        "Each object must have these keys: "
+        "company_name (string), job_title (string), address (string, street address only if explicitly stated, else \"\"), "
+        "city (string), state (string, 2-letter abbreviation like FL if known), zip (string, 5-digit zip if known), "
+        "is_remote (boolean, true if job is remote / work-from-home), "
+        "career_page (string, apply or careers URL if present), "
+        "contact_email (string, if email-to-apply is present), "
+        "pay (string), schedule (string), deadline (string), "
+        "entered_by (string, coach name from email signature if visible, else \"\"), "
+        "notes (string, ONLY objective employer/job details such as job requirements, certifications, shifts, requisition/job #, or application instructions; STRICTLY EXCLUDE any candidate-specific comments such as \"Why you're a good fit\", references to \"you\"/\"your experience\"/\"your degree\", or personal coach recommendations). "
+        "Do not invent street addresses or zip codes not in the text."
+    )
+    payload = {
+        "model": DEEPINFRA_MODEL,
+        "temperature": 0.0,
+        "max_tokens": 3500,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": f"Extract all job postings from this email text:\n\n{text_chunk}"}
+        ]
+    }
+    last_err = None
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+                data=json.dumps(payload).encode('utf-8'),
+                headers={
+                    "Authorization": f"Bearer {DEEPINFRA_API_KEY}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "GoodJobNet/1.0"
+                },
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                body = json.loads(resp.read().decode('utf-8'))
+            content = body["choices"][0]["message"]["content"].strip()
+            if "```" in content:
+                m_fence = re.search(r'```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```', content, flags=re.DOTALL)
+                if m_fence:
+                    content = m_fence.group(1)
+            else:
+                m_obj = re.search(r'(\{.*\}|\[.*\])', content, flags=re.DOTALL)
+                if m_obj:
+                    content = m_obj.group(1)
+            parsed = json.loads(content)
+            return parsed.get("jobs", []) if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
+        except Exception as exc:
+            last_err = exc
+    raise last_err
+
+
+_CANDIDATE_FIT_SENTENCE_RE = re.compile(
+    r"(why you['’]?re a (?:good|possible) fit|your [^.!?]*\b(?:experience|degree|background|skills)\b|"
+    r"\b(?:strong|realistic|good|possible) (?:fit|match)\b|aligns well with|could transfer|"
+    r"i would (?:encourage|recommend)|you might try|please let me know)",
+    re.IGNORECASE
+)
+
+
+def _sanitize_job_notes(notes_str):
+    """Strip candidate-specific fit/recommendation sentences so only objective job notes remain."""
+    raw = str(notes_str or "").strip()
+    if not raw:
+        return ""
+    kept = []
+    for sent in re.split(r'(?<=[.!?])\s+|\s*;\s*', raw):
+        sent_clean = sent.strip()
+        if not sent_clean:
+            continue
+        if _CANDIDATE_FIT_SENTENCE_RE.search(sent_clean):
+            continue
+        kept.append(sent_clean)
+    return " ".join(kept).strip()
+
+
+def _extract_zip_from_text_or_url(zip_val, career_url, raw_addr):
+    for candidate in [zip_val, raw_addr]:
+        m = re.search(r'\b(\d{5})\b', str(candidate or ''))
+        if m:
+            return m.group(1)
+    m_url = re.search(r'(?:FL|fl)[-_](\d{5})', str(career_url or ''))
+    if m_url:
+        return m_url.group(1)
+    return ""
+
+
+_city_zip_lookup_cache = {}
+
+
+def _lookup_zip_for_city(city, state="FL"):
+    """Resolve a representative 5-digit ZIP for a city via FL_CITY_ZIPS, falling back to Nominatim."""
+    clean_city = str(city or "").strip()
+    if not clean_city:
+        return ""
+    z = resolve_zip("", clean_city)
+    if z:
+        return z
+    cache_key = (clean_city.lower(), str(state or "FL").strip().lower())
+    if cache_key in _city_zip_lookup_cache:
+        return _city_zip_lookup_cache[cache_key]
+    try:
+        params = urllib.parse.urlencode({
+            "city": clean_city,
+            "state": state or "FL",
+            "country": "US",
+            "format": "json",
+            "addressdetails": 1,
+            "limit": 1,
+        })
+        req = urllib.request.Request(
+            f"https://nominatim.openstreetmap.org/search?{params}",
+            headers={"User-Agent": "GoodJobNet/1.0", "Accept": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            results = json.loads(resp.read().decode("utf-8"))
+        if results and isinstance(results, list):
+            postcode = str((results[0].get("address") or {}).get("postcode") or "")
+            m = re.search(r'\b(\d{5})\b', postcode)
+            if m:
+                _city_zip_lookup_cache[cache_key] = m.group(1)
+                return m.group(1)
+    except Exception as e:
+        print(f"City ZIP lookup failed for '{clean_city}, {state}': {e}")
+    _city_zip_lookup_cache[cache_key] = ""
+    return ""
+
+
+@app.route('/api/extract-email-jobs', methods=['POST'])
+def extract_email_jobs():
+    try:
+        gc = get_gsheets_client()
+
+        # 1. Download Combined_Job_emails.docx from Google Drive
+        meta = gc.drive.service.files().get(
+            fileId=DRIVE_DOC_ID_COMBINED_EMAILS,
+            fields='id, name, mimeType'
+        ).execute()
+        mime = meta.get('mimeType', '')
+        if mime == 'application/vnd.google-apps.document':
+            raw_bytes = gc.drive.service.files().export(
+                fileId=DRIVE_DOC_ID_COMBINED_EMAILS,
+                mimeType='text/plain'
+            ).execute()
+            doc_text = raw_bytes.decode('utf-8', errors='replace')
+        else:
+            raw_bytes = gc.drive.service.files().get_media(fileId=DRIVE_DOC_ID_COMBINED_EMAILS).execute()
+            if meta.get('name', '').lower().endswith('.docx') or 'wordprocessingml' in mime:
+                doc_text = _extract_docx_text_preserve_breaks(raw_bytes)
+            else:
+                doc_text = raw_bytes.decode('utf-8', errors='replace')
+
+        # 3. Chunk text and extract structured postings in parallel via DeepInfra LLM
+        import concurrent.futures
+        chunks = _chunk_email_text(doc_text, max_chars=4500)
+        raw_jobs = []
+        chunk_errors = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+            futures = {executor.submit(_call_deepinfra_extract_jobs, chunk): idx for idx, chunk in enumerate(chunks)}
+            for fut in concurrent.futures.as_completed(futures):
+                idx = futures[fut]
+                try:
+                    raw_jobs.extend(fut.result())
+                except Exception as llm_err:
+                    print(f"LLM extraction error on chunk {idx + 1}: {llm_err}")
+                    chunk_errors.append(f"Chunk {idx + 1}: {llm_err}")
+
+        if not raw_jobs and chunk_errors:
+            return jsonify({
+                "success": False,
+                "error": "Failed to extract jobs from email document via DeepInfra.",
+                "details": "; ".join(chunk_errors[:3])
+            }), 500
+
+        # 4. Normalize, resolve City/ZIP, handle Remote via Special Considerations, and merge duplicates
+        today_str = datetime.date.today().strftime('%m/%d/%Y')
+        merged = {}
+        for item in raw_jobs:
+            if not isinstance(item, dict):
+                continue
+            company = str(item.get("company_name") or "").strip()
+            title = str(item.get("job_title") or "").strip()
+            if not company or not title:
+                continue
+
+            address = str(item.get("address") or "").strip()
+            city = str(item.get("city") or "").strip()
+            state = str(item.get("state") or "").strip() or ("FL" if city else "")
+            career_page = str(item.get("career_page") or "").strip()
+            contact_email = str(item.get("contact_email") or "").strip()
+            is_remote = bool(item.get("is_remote"))
+
+            zip_code = _extract_zip_from_text_or_url(item.get("zip"), career_page, address)
+            norm_comp = re.sub(r'[^a-z0-9]', '', company.lower())
+
+            used_city_fallback = False
+            if not zip_code and city:
+                zip_code = _lookup_zip_for_city(city, state or "FL")
+                if zip_code:
+                    used_city_fallback = True
+
+            special_considerations = []
+            notes_parts = []
+            if is_remote:
+                special_considerations.append("Remote")
+                if not city and not zip_code:
+                    city = "Orlando"
+                    state = "FL"
+                    zip_code = "32801"
+                    notes_parts.append("[Remote - default Orlando ZIP]")
+                elif not zip_code and city:
+                    zip_code = _lookup_zip_for_city(city, state or "FL") or "32801"
+                    used_city_fallback = True
+
+            if used_city_fallback:
+                notes_parts.append("city zipcode added, it may not be accurate")
+            if item.get("pay"):
+                notes_parts.append(f"Pay: {str(item.get('pay')).strip()}")
+            if item.get("schedule"):
+                notes_parts.append(f"Schedule: {str(item.get('schedule')).strip()}")
+            if item.get("deadline"):
+                notes_parts.append(f"Deadline: {str(item.get('deadline')).strip()}")
+            if item.get("notes"):
+                clean_note = _sanitize_job_notes(item.get("notes"))
+                if clean_note:
+                    notes_parts.append(clean_note)
+
+            requires_action = ""
+            if not city or not zip_code:
+                requires_action = "Needs City/ZIP"
+
+            dedupe_key = (norm_comp, city.lower(), zip_code)
+            if dedupe_key not in merged:
+                merged[dedupe_key] = {
+                    "Name": company,
+                    "Address": address,
+                    "City": city,
+                    "State": state,
+                    "Zip": zip_code,
+                    "Hiring Contact email": contact_email,
+                    "Currently Hiring": "TRUE",
+                    "Available Jobs": [title],
+                    "Career Page": career_page,
+                    "Special Considerations": special_considerations,
+                    "General Notes": notes_parts,
+                    "Date last verified": today_str,
+                    "Entered by - Name": str(item.get("entered_by") or "Email Import").strip(),
+                    "Requries Action": requires_action,
+                }
+            else:
+                entry = merged[dedupe_key]
+                if title not in entry["Available Jobs"]:
+                    entry["Available Jobs"].append(title)
+                if not entry["Address"] and address:
+                    entry["Address"] = address
+                if not entry["Career Page"] and career_page:
+                    entry["Career Page"] = career_page
+                if not entry["Hiring Contact email"] and contact_email:
+                    entry["Hiring Contact email"] = contact_email
+                for sc in special_considerations:
+                    if sc not in entry["Special Considerations"]:
+                        entry["Special Considerations"].append(sc)
+                for np in notes_parts:
+                    if np not in entry["General Notes"]:
+                        entry["General Notes"].append(np)
+
+        # 5. Write staged rows to email_job_extraction (Sheet1), preserving existing headers
+        sh_stage = gc.open_by_key(SPREADSHEET_ID_EMAIL_JOB_EXTRACTION)
+        wks_stage = sh_stage.sheet1
+        headers = wks_stage.get_row(1, include_tailing_empty=False)
+        if not headers:
+            headers = [
+                'Company ID', 'Name', 'Address', 'City', 'State', 'Zip',
+                'Hiring Contact', 'Hiring Contact Phone', 'Hiring Contact email',
+                'Currently Hiring', 'Available Jobs', 'Company Type / Industry',
+                'Career Page', 'Special Considerations', 'General Notes',
+                'Number of Job Seekers looking for this type of employment',
+                'Date last verified', 'Validated/Entered By (Name)', 'Requries Action',
+                'Full Address (do not enter this manually)', 'Entered by - Name',
+                'Ward', 'Stake', 'Phone', 'email', 'Potential Duplicate'
+            ]
+            wks_stage.update_row(1, headers)
+
+        staged_records = []
+        matrix = []
+        remote_count = 0
+        needs_review_count = 0
+
+        for entry in merged.values():
+            sc_str = ", ".join(entry["Special Considerations"])
+            if "Remote" in entry["Special Considerations"]:
+                remote_count += 1
+            if entry["Requries Action"]:
+                needs_review_count += 1
+
+            row_dict = {
+                "Name": entry["Name"],
+                "Address": entry["Address"],
+                "City": entry["City"],
+                "State": entry["State"],
+                "Zip": entry["Zip"],
+                "Hiring Contact email": entry["Hiring Contact email"],
+                "Currently Hiring": entry["Currently Hiring"],
+                "Available Jobs": ", ".join(entry["Available Jobs"]),
+                "Career Page": entry["Career Page"],
+                "Special Considerations": sc_str,
+                "General Notes": " | ".join(entry["General Notes"]),
+                "Date last verified": entry["Date last verified"],
+                "Entered by - Name": entry["Entered by - Name"],
+                "Requries Action": entry["Requries Action"],
+            }
+            staged_records.append(row_dict)
+            matrix.append([str(row_dict.get(h, "")) for h in headers])
+
+        # Clear existing data rows below header row 1 and write new staged rows
+        if wks_stage.rows > 1:
+            wks_stage.clear(start='A2')
+        if matrix:
+            wks_stage.update_values(crange='A2', values=matrix)
+
+        sheet_url = f"https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID_EMAIL_JOB_EXTRACTION}/edit#gid=0"
+        return jsonify({
+            "success": True,
+            "message": f"Extracted {len(staged_records)} job entries ({remote_count} Remote, {needs_review_count} needing City/ZIP review) into email_job_extraction.",
+            "count": len(staged_records),
+            "remote_count": remote_count,
+            "needs_review_count": needs_review_count,
+            "url": sheet_url,
+            "rows": staged_records
+        })
+    except Exception as e:
+        print(traceback.format_exc())
+        return jsonify({"success": False, "error": "Error extracting jobs from email document", "details": str(e)}), 500
+    finally:
+        garbage_collector.collect()
+
+
+@app.route('/api/email-job-extraction-staging', methods=['GET'])
+def get_email_job_extraction_staging():
+    try:
+        gc = get_gsheets_client()
+        sh = gc.open_by_key(SPREADSHEET_ID_EMAIL_JOB_EXTRACTION)
+        records = sh.sheet1.get_all_records()
+        return jsonify({
+            "success": True,
+            "count": len(records),
+            "url": f"https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID_EMAIL_JOB_EXTRACTION}/edit#gid=0",
+            "rows": records
+        })
+    except Exception as e:
+        print(traceback.format_exc())
+        return jsonify({"success": False, "error": "Error reading staging sheet", "details": str(e)}), 500
 
 
 if __name__ == "__main__":

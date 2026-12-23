@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useState, useEffect, useRef } from 'react';
-import { FaShieldAlt, FaUser, FaBriefcase, FaUserTie, FaSync, FaCloudDownloadAlt, FaExternalLinkAlt, FaMapMarkedAlt, FaClone, FaTimes } from 'react-icons/fa';
+import { FaShieldAlt, FaUser, FaBriefcase, FaUserTie, FaSync, FaCloudDownloadAlt, FaExternalLinkAlt, FaMapMarkedAlt, FaClone, FaTimes, FaEnvelopeOpenText } from 'react-icons/fa';
 
 const ADMIN_ACTION_SUMMARIES = {
   updateJobSeekerInfo: {
@@ -74,6 +74,23 @@ const ADMIN_ACTION_SUMMARIES = {
     ],
     confirmLabel: 'Select File & Import',
   },
+  extractEmailJobs: {
+    title: 'Extract & Stage Jobs from Coach Emails',
+    summary: 'Downloads the compiled coach emails Word document from Google Drive, extracts structured job postings using DeepInfra LLM, resolves City/ZIP (marking remote jobs under Special Considerations as "Remote"), deduplicates across emails, and writes staged rows for review.',
+    inputs: [
+      {
+        name: 'Combined_Job_emails.docx',
+        location: 'Google Drive File ID: 1Hc-dRoQtzFILVlT0P9FdjYy8-M2pT-Ou',
+      },
+    ],
+    outputs: [
+      {
+        name: 'email_job_extraction (Sheet1)',
+        location: 'Google Sheet ID: 13TwWdn8CiQraujoVddsalVC5uTuP84xAe-jixsj0KVo',
+      },
+    ],
+    confirmLabel: 'Run Staging Extraction',
+  },
 };
 
 function AdminPage({ user }) {
@@ -94,6 +111,8 @@ function AdminPage({ user }) {
   const [mapStatus, setMapStatus] = useState(null);
   const [detectingDups, setDetectingDups] = useState(false);
   const [dupStatus, setDupStatus] = useState(null);
+  const [extractingEmails, setExtractingEmails] = useState(false);
+  const [emailExtractStatus, setEmailExtractStatus] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
   const csvFileInputRef = useRef(null);
 
@@ -129,6 +148,7 @@ function AdminPage({ user }) {
     setSyncCsvStatus(null);
     setMapStatus(null);
     setDupStatus(null);
+    setEmailExtractStatus(null);
     fetch('/api/update-jobseeker-info', {
       method: 'POST',
       headers: {
@@ -273,6 +293,45 @@ function AdminPage({ user }) {
         setUpdatingMap(false);
         setMapStatus({ success: false, message: 'Network error occurred while updating HotJobsMapFile.' });
         console.error('Error updating HotJobsMapFile:', err);
+      });
+  };
+
+  const handleExtractEmailJobs = () => {
+    setExtractingEmails(true);
+    setEmailExtractStatus(null);
+    setUpdateStatus(null);
+    setExportStatus(null);
+    setSyncCsvStatus(null);
+    setMapStatus(null);
+    setDupStatus(null);
+
+    fetch('/api/extract-email-jobs', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    })
+      .then(res => res.json())
+      .then(data => {
+        setExtractingEmails(false);
+        if (data.success) {
+          setEmailExtractStatus({
+            success: true,
+            message: data.message,
+            url: data.url,
+            rows: data.rows || []
+          });
+        } else {
+          setEmailExtractStatus({
+            success: false,
+            message: (data.error || 'Failed to extract jobs from email document.') + (data.details ? ` (${data.details})` : '')
+          });
+        }
+      })
+      .catch(err => {
+        setExtractingEmails(false);
+        setEmailExtractStatus({ success: false, message: 'Network error occurred while extracting email jobs.' });
+        console.error('Error extracting email jobs:', err);
       });
   };
 
@@ -443,18 +502,30 @@ function AdminPage({ user }) {
             <FaClone className={detectingDups ? 'spin' : ''} />
             <h3>{detectingDups ? 'Scanning JobBank for duplicates...' : 'Detect JobBank Address Duplicates'}</h3>
           </button>
+
+          {/* Card 8: Extract & Stage Jobs from Coach Emails */}
+          <button
+            type="button"
+            onClick={() => setPendingAction('extractEmailJobs')}
+            disabled={extractingEmails}
+            className="nav-card"
+            style={{ opacity: extractingEmails ? 0.7 : 1 }}
+          >
+            <FaEnvelopeOpenText className={extractingEmails ? 'spin' : ''} />
+            <h3>{extractingEmails ? 'Extracting Coach Email Jobs...' : 'Extract Jobs from Coach Emails (Staging Review)'}</h3>
+          </button>
         </div>
 
         {/* Operation Status Feedback */}
-        {(updateStatus || exportStatus || syncCsvStatus || mapStatus || dupStatus) && (
+        {(updateStatus || exportStatus || syncCsvStatus || mapStatus || dupStatus || emailExtractStatus) && (
           <div style={{ marginTop: '1rem', marginBottom: '1.5rem', textAlign: 'center' }}>
             <p style={{
               fontSize: '1rem',
               fontWeight: 500,
-              color: (updateStatus?.success || syncCsvStatus?.success || mapStatus?.success || dupStatus?.success || (exportStatus?.success && !exportStatus?.jsearch_limit_exceeded)) ? 'var(--success)' : 'var(--error)',
+              color: (updateStatus?.success || syncCsvStatus?.success || mapStatus?.success || dupStatus?.success || emailExtractStatus?.success || (exportStatus?.success && !exportStatus?.jsearch_limit_exceeded)) ? 'var(--success)' : 'var(--error)',
               margin: 0
             }}>
-              {updateStatus ? updateStatus.message : exportStatus ? exportStatus.message : syncCsvStatus ? syncCsvStatus.message : mapStatus ? mapStatus.message : dupStatus.message}
+              {updateStatus ? updateStatus.message : exportStatus ? exportStatus.message : syncCsvStatus ? syncCsvStatus.message : mapStatus ? mapStatus.message : dupStatus ? dupStatus.message : emailExtractStatus.message}
             </p>
             {exportStatus?.warning && (
               <p style={{ fontSize: '0.9rem', color: '#e67e22', fontWeight: 600, marginTop: '0.5rem' }}>
@@ -553,6 +624,67 @@ function AdminPage({ user }) {
                 </a>
               </div>
             )}
+            {emailExtractStatus?.url && (
+              <div style={{ marginTop: '0.75rem' }}>
+                <a
+                  href={emailExtractStatus.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn secondary-btn"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    width: 'auto',
+                    padding: '0.5rem 1.25rem',
+                    fontSize: '0.85rem',
+                    background: 'rgba(255,255,255,0.8)',
+                    borderColor: 'var(--primary-color)',
+                    color: 'var(--primary-color)'
+                  }}
+                >
+                  Open email_job_extraction Spreadsheet <FaExternalLinkAlt style={{ fontSize: '0.75rem' }} />
+                </a>
+              </div>
+            )}
+            {emailExtractStatus?.rows && emailExtractStatus.rows.length > 0 && (
+              <div className="table-container" style={{ marginTop: '1.25rem', textAlign: 'left', maxHeight: '380px', overflowY: 'auto' }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Company</th>
+                      <th>City</th>
+                      <th>Zip</th>
+                      <th>Available Jobs</th>
+                      <th>Special Considerations</th>
+                      <th>Career Page</th>
+                      <th>Action Needed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {emailExtractStatus.rows.map((r, idx) => (
+                      <tr key={idx}>
+                        <td style={{ fontWeight: '600' }}>{r.Name}</td>
+                        <td>{r.City || '—'}</td>
+                        <td>{r.Zip || '—'}</td>
+                        <td>{r['Available Jobs']}</td>
+                        <td>{r['Special Considerations'] || '—'}</td>
+                        <td>
+                          {r['Career Page'] ? (
+                            <a href={r['Career Page']} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary-color)' }}>
+                              Link
+                            </a>
+                          ) : '—'}
+                        </td>
+                        <td style={{ color: r['Requries Action'] ? '#c0392b' : '#27ae60', fontWeight: 500 }}>
+                          {r['Requries Action'] || 'Ready'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
@@ -576,6 +708,7 @@ function AdminPage({ user }) {
             if (action === 'updateJobSeekerInfo') handleUpdateJobSeekerInfo();
             else if (action === 'exportJSearchJobs') handleExportJSearchJobs();
             else if (action === 'syncJobSeekersCsv') handleSyncJobSeekersCsv();
+            else if (action === 'extractEmailJobs') handleExtractEmailJobs();
           };
           return (
             <div className="admin-modal-overlay" onClick={() => setPendingAction(null)}>
