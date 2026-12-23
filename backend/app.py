@@ -43,7 +43,7 @@ SPREADSHEET_ID_HOT_JOBS_MAP = '1IlSEHWOyN7fr0osR4IMEyhc-UvxGCI7bUtbTbCRUBlY'
 SPREADSHEET_ID_USAGE_TRACKING = '1tGEEXUo5AIV1H0vMsiDGS9ImzbJ5sRfDaphOAVXvGvY'  # GoodJobNet_Usage
 DRIVE_DOC_ID_COMBINED_EMAILS = '1Hc-dRoQtzFILVlT0P9FdjYy8-M2pT-Ou'
 SPREADSHEET_ID_EMAIL_JOB_EXTRACTION = '13TwWdn8CiQraujoVddsalVC5uTuP84xAe-jixsj0KVo'
-DEEPINFRA_API_KEY = os.environ.get('DEEPINFRA_API_KEY', '5p0ju8oblFU2XVMuyvC4VM948SbQZde8')
+DEEPINFRA_API_KEY = os.environ.get('DEEPINFRA_API_KEY', '')
 DEEPINFRA_MODEL = os.environ.get('DEEPINFRA_MODEL', 'Qwen/Qwen2.5-72B-Instruct')
 WORKSHEET_NAME_JOBSEEKER_USAGE = 'JobSeekerUsage'
 WORKSHEET_NAME_EMPLOYMENT_CENTER_USAGE = 'EmploymentCenterUsage'
@@ -4620,6 +4620,8 @@ def _chunk_email_text(full_text, max_chars=7500):
 
 def _call_deepinfra_extract_jobs(text_chunk):
     """Use DeepInfra OpenAI-compatible chat completions to extract structured job postings."""
+    if not DEEPINFRA_API_KEY:
+        raise RuntimeError("DEEPINFRA_API_KEY environment variable is not set.")
     system_prompt = (
         "You extract job postings from employment coach emails into strict JSON. "
         "Return ONLY a JSON object with a single key \"jobs\" whose value is an array of objects. "
