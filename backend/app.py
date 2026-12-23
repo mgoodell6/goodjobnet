@@ -668,7 +668,17 @@ def search_jobs():
         finally:
             garbage_collector.collect()
 
-    job_types = data.get("job_types", [])
+    raw_job_types = data.get("job_types", [])
+    if isinstance(raw_job_types, str):
+        raw_job_types = [raw_job_types]
+    elif not isinstance(raw_job_types, list):
+        raw_job_types = []
+    job_types = []
+    for jt in raw_job_types:
+        for part in str(jt).split(","):
+            cleaned = part.strip()
+            if cleaned:
+                job_types.append(cleaned)
     special_considerations = data.get("special_considerations", [])
     if isinstance(special_considerations, str):
         special_considerations = [s.strip() for s in special_considerations.split(",") if s.strip()]
@@ -1005,6 +1015,9 @@ def dashboard_stats():
 def hot_jobs_review():
     category = request.args.get("category")
     job_type = request.args.get("type", "").lower()
+    zipcode_param = request.args.get("zipcode", "").strip()
+    special_considerations_param = request.args.get("special_considerations", "").strip()
+    special_considerations = [s.strip() for s in special_considerations_param.split(",") if s.strip()]
 
     try:
         now = datetime.datetime.now()
@@ -1272,9 +1285,14 @@ def hot_jobs_review():
 
             return jsonify({"success": True, "jobs": jobs_to_review})
 
-        # All other categories (type, company) use Master JobBank
+        # All other categories (type, zipcode, company) use Master JobBank
         all_records = get_master_jobs_records()
         source = "jobbank"
+
+        target_zip_5 = ""
+        if category == "zipcode" and zipcode_param:
+            zip_match = re.search(r'\b\d{5}\b', zipcode_param)
+            target_zip_5 = zip_match.group(0) if zip_match else zipcode_param[:5]
 
         for idx, row in enumerate(all_records):
             company_name_val = str(get_row_field(row, "company_name")).strip()
@@ -1299,6 +1317,43 @@ def hot_jobs_review():
                 job_types_list = [t.strip().lower() for t in job_type.split(",") if t.strip()]
                 if not job_types_list or not any(t in row_type for t in job_types_list):
                     continue
+            elif category == "zipcode":
+                if not target_zip_5:
+                    continue
+                job_zip_val = str(get_row_field(row, "company_zip") or "").strip()
+                if job_zip_val.endswith('.0'):
+                    job_zip_val = job_zip_val[:-2]
+                job_zip_match = re.search(r'\b\d{5}\b', job_zip_val)
+                if not job_zip_match or job_zip_match.group(0) != target_zip_5:
+                    continue
+                if has_valid_date and 0 <= age_days <= 21:
+                    continue
+                if not has_valid_date:
+                    age_days = 9999
+                job_types_list = [t.strip().lower() for t in job_type.split(",") if t.strip()]
+                if job_types_list:
+                    row_type = str(get_row_field(row, "available_jobs")).lower()
+                    if not any(t in row_type for t in job_types_list):
+                        continue
+                if special_considerations:
+                    row_sc = str(get_row_field(row, "special_considerations") or "").strip().lower()
+                    sc_match = False
+                    for sc in special_considerations:
+                        sc_lower = sc.lower()
+                        if "entry level" in sc_lower and "entry level" in row_sc:
+                            sc_match = True
+                            break
+                        elif "background" in sc_lower and "background" in row_sc:
+                            sc_match = True
+                            break
+                        elif "limited english" in sc_lower and "limited english" in row_sc:
+                            sc_match = True
+                            break
+                        elif sc_lower in row_sc:
+                            sc_match = True
+                            break
+                    if not sc_match:
+                        continue
             elif category == "company":
                 import difflib
                 company_query = request.args.get("company", "").strip().lower()
@@ -3936,23 +3991,22 @@ def parse_csv_complex_field(val):
 @app.route('/api/sync-jobseekers-csv-to-drive', methods=['POST'])
 def sync_jobseekers_csv_to_drive():
     try:
-        gc = get_gsheets_client()
-        drive_id = '15rGolLs1_3u8qEbtZyrGZGGrtzLWoV3I'
-        file_meta = gc.drive.service.files().get(fileId=drive_id, fields='id, name, mimeType').execute()
-        target_file_id = drive_id
-        if file_meta.get('mimeType') == 'application/vnd.google-apps.folder':
-            query = f"'{drive_id}' in parents and trashed = false"
-            res = gc.drive.service.files().list(q=query, fields='files(id, name, mimeType)').execute()
-            files = res.get('files', [])
-            csv_file = next((f for f in files if f.get('name') == 'JobSeekerList.csv'), None)
-            if not csv_file:
-                csv_file = next((f for f in files if f.get('name', '').endswith('.csv')), None)
-            if not csv_file:
-                return jsonify({"success": False, "error": f"No CSV file found in Google Drive folder {drive_id}."}), 400
-            target_file_id = csv_file['id']
-        content = gc.drive.service.files().get_media(fileId=target_file_id).execute()
-        csv_text = content.decode('utf-8-sig')
+        uploaded_file = request.files.get('file')
+        if not uploaded_file or not uploaded_file.filename:
+            return jsonify({"success": False, "error": "No CSV file uploaded. Please select a CSV file from your computer."}), 400
+
+        raw_bytes = uploaded_file.read()
+        if not raw_bytes:
+            return jsonify({"success": False, "error": "The selected CSV file is empty."}), 400
+
+        try:
+            csv_text = raw_bytes.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            csv_text = raw_bytes.decode('latin-1')
+
         reader = csv.DictReader(io.StringIO(csv_text))
+        if not reader.fieldnames:
+            return jsonify({"success": False, "error": "Could not read CSV headers from the selected file."}), 400
 
         headers = [
             'Full Name',
@@ -3993,12 +4047,13 @@ def sync_jobseekers_csv_to_drive():
 
         # Update Google Drive file with translated human-readable data
         wks.update_values(crange='A1', values=matrix)
+        invalidate_cache('seekers_records')
 
         sheet_url = f"https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID_JOBSEEKERS_CSV_EXPORT}/edit#gid=0"
 
         return jsonify({
             "success": True,
-            "message": f"Successfully translated data from JobSeekerList.csv and saved {len(matrix) - 1} records to Google Drive!",
+            "message": f"Successfully imported data from {uploaded_file.filename} and saved {len(matrix) - 1} records to Google Drive!",
             "count": len(matrix) - 1,
             "url": sheet_url
         })
